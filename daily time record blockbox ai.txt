@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Daily Time Record</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; }
+        form { margin-bottom: 20px; }
+        input { margin-right: 10px; padding: 5px; }
+        button { padding: 5px 10px; margin-right: 5px; }
+        select { padding: 5px; margin-right: 10px; }
+        ul { list-style-type: none; padding: 0; }
+        li { margin-bottom: 10px; padding: 10px; border: 1px solid #ccc; }
+        .clocked-in { background-color: #d4edda; }
+        .clocked-out { background-color: #f8d7da; }
+        .edit-fields { display: inline-block; margin-top: 5px; }
+        .edit-fields input { width: 150px; }
+        .edited { color: red; font-style: italic; }
+        .report { margin-top: 30px; border-top: 1px solid #000; padding-top: 20px; }
+        .report ul { margin-left: 20px; }
+        #employeeDetails { display: none; }
+        .delete-btn { background-color: #dc3545; color: white; border: none; }
+        .delete-btn:hover { background-color: #c82333; }
+    </style>
+</head>
+<body>
+    <h1>Daily Time Record</h1>
+    <form id="employeeForm">
+        <label for="employeeName">Employee Name:</label>
+        <input type="text" id="employeeName" required>
+        <button type="submit">Add Employee</button>
+    </form>
+    
+    <label for="employeeSelect">Select Employee:</label>
+    <select id="employeeSelect">
+        <option value="">-- Select an Employee --</option>
+    </select>
+    
+    <div id="employeeDetails">
+        <h3 id="selectedEmployeeName"></h3>
+        <div class="edit-fields">
+            Clock In: <input type="datetime-local" id="clockInInput"> <span id="clockInEditedFlag"></span><br>
+            Clock Out: <input type="datetime-local" id="clockOutInput"> <span id="clockOutEditedFlag"></span><br>
+            <button onclick="saveTimes()">Save Times</button>
+        </div>
+        <p><strong>Current Clock In:</strong> <span id="clockInDisplay"></span></p>
+        <p><strong>Current Clock Out:</strong> <span id="clockOutDisplay"></span></p>
+        <button id="clockInBtn">Clock In Now</button>
+        <button id="clockOutBtn">Clock Out Now</button>
+        <button id="deleteBtn" class="delete-btn" onclick="deleteEmployee()">Delete Employee</button>
+    </div>
+
+    <div class="report">
+        <h2>Generate Report</h2>
+        <label for="startDate">Start Date:</label>
+        <input type="date" id="startDate" required>
+        <label for="endDate">End Date:</label>
+        <input type="date" id="endDate" required>
+        <button onclick="generateReport()">Generate Report</button>
+        <button onclick="exportToCSV()">Export to CSV</button>
+        <div id="reportOutput"></div>
+    </div>
+
+    <script>
+        const form = document.getElementById('employeeForm');
+        const employeeSelect = document.getElementById('employeeSelect');
+        const employeeDetails = document.getElementById('employeeDetails');
+        const selectedEmployeeName = document.getElementById('selectedEmployeeName');
+        const clockInInput = document.getElementById('clockInInput');
+        const clockOutInput = document.getElementById('clockOutInput');
+        const clockInEditedFlag = document.getElementById('clockInEditedFlag');
+        const clockOutEditedFlag = document.getElementById('clockOutEditedFlag');
+        const clockInDisplay = document.getElementById('clockInDisplay');
+        const clockOutDisplay = document.getElementById('clockOutDisplay');
+        const clockInBtn = document.getElementById('clockInBtn');
+        const clockOutBtn = document.getElementById('clockOutBtn');
+        const deleteBtn = document.getElementById('deleteBtn');
+        const reportOutput = document.getElementById('reportOutput');
+        let employees = loadEmployees();
+        let selectedIndex = -1;
+
+        form.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const name = document.getElementById('employeeName').value.trim();
+            if (name && !employees.some(emp => emp.name === name)) {
+                const employee = { name, clockIn: null, clockOut: null, clockInEdited: false, clockOutEdited: false };
+                employees.push(employee);
+                saveEmployees();
+                updateDropdown();
+                document.getElementById('employeeName').value = '';
+            } else {
+                alert('Employee name is required or already exists.');
+            }
+        });
+
+        employeeSelect.addEventListener('change', () => {
+            selectedIndex = employeeSelect.value;
+            if (selectedIndex !== '') {
+                selectedIndex = parseInt(selectedIndex);
+                showEmployeeDetails(selectedIndex);
+            } else {
+                employeeDetails.style.display = 'none';
+            }
+        });
+
+        function updateDropdown() {
+            employeeSelect.innerHTML = '<option value="">-- Select an Employee --</option>';
+            employees.forEach((emp, index) => {
+                const option = document.createElement('option');
+                option.value = index;
+                option.textContent = emp.name;
+                employeeSelect.appendChild(option);
+            });
+        }
+
+        function showEmployeeDetails(index) {
+            const emp = employees[index];
+            selectedEmployeeName.textContent = emp.name;
+            clockInInput.value = emp.clockIn ? new Date(emp.clockIn).toISOString().slice(0, 16) : '';
+            clockOutInput.value = emp.clockOut ? new Date(emp.clockOut).toISOString().slice(0, 16) : '';
+            clockInEditedFlag.innerHTML = emp.clockInEdited ? '<span class="edited">*</span>' : '';
+            clockOutEditedFlag.innerHTML = emp.clockOutEdited ? '<span class="edited">*</span>' : '';
+            clockInDisplay.textContent = emp.clockIn ? new Date(emp.clockIn).toLocaleString() + (emp.clockInEdited ? ' (edited)' : '') : 'Not clocked in';
+            clockOutDisplay.textContent = emp.clockOut ? new Date(emp.clockOut).toLocaleString() + (emp.clockOutEdited ? ' (edited)' : '') : 'Not clocked out';
+            clockInBtn.disabled = emp.clockIn && !emp.clockOut;
+            clockOutBtn.disabled = !emp.clockIn || emp.clockOut;
+            employeeDetails.style.display = 'block';
+        }
+
+        function saveTimes() {
+            const clockInInputVal = clockInInput.value;
+            const clockOutInputVal = clockOutInput.value;
+            const clockIn = clockInInputVal ? new Date(clockInInputVal).toISOString() : null;
+            const clockOut = clockOutInputVal ? new Date(clockOutInputVal).toISOString() : null;
+            
+            if (clockIn && clockOut && new Date(clockOut) <= new Date(clockIn)) {
+                alert('Clock out time must be after clock in time.');
+                return;
+            }
+            
+            employees[selectedIndex].clockIn = clockIn;
+            employees[selectedIndex].clockOut = clockOut;
+            employees[selectedIndex].clockInEdited = clockInInputVal && clockInInputVal !== (employees[selectedIndex].originalClockIn || '');
+            employees[selectedIndex].clockOutEdited = clockOutInputVal && clockOutInputVal !== (employees[selectedIndex].originalClockOut || '');
+            if (!employees[selectedIndex].originalClockIn) employees[selectedIndex].originalClockIn = clockIn;
+            if (!employees[selectedIndex].originalClockOut) employees[selectedIndex].originalClockOut = clockOut;
+            saveEmployees();
+            showEmployeeDetails(selectedIndex);
+        }
+
+        clockInBtn.addEventListener('click', () => {
+            employees[selectedIndex].clockIn = new Date().toISOString();
+            employees[selectedIndex].clockInEdited = false;
+            employees[selectedIndex].originalClockIn = employees[selectedIndex].clockIn;
+            saveEmployees();
+            showEmployeeDetails(selectedIndex);
+        });
+
+        clockOutBtn.addEventListener('click', () => {
+            employees[selectedIndex].clockOut = new Date().toISOString();
+            employees[selectedIndex].clockOutEdited = false;
+            employees[selectedIndex].originalClockOut = employees[selectedIndex].clockOut;
+            saveEmployees();
+            showEmployeeDetails(selectedIndex);
+        });
+
+        function deleteEmployee() {
+            if (confirm(`Are you sure you want to delete ${employees[selectedIndex].name}? This action cannot be undone.`)) {
+                employees.splice(selectedIndex, 1);
+                saveEmployees();
+                updateDropdown();
+                employeeDetails.style.display = 'none';
+                selectedIndex = -1;
+                employeeSelect.value = '';
+            }
+        }
+
+        function generateReport() {
+            const startDate = new Date(document.getElementById('startDate').value);
+            const endDate = new Date(document.getElementById('endDate').value);
+            endDate.setHours(23, 59, 59, 999);
+            
+            if (!startDate || !endDate || startDate > endDate) {
+                alert('Please select valid start and end dates.');
+                return;
+            }
+            
+            const filtered = employees.filter(emp => {
+                const clockInDate = emp.clockIn ? new Date(emp.clockIn) : null;
+                const clockOutDate = emp.clockOut ? new Date(emp.clockOut) : null;
+                return (clockInDate && clockInDate >= startDate && clockInDate <= endDate) ||
+                       (clockOutDate && clockOutDate >= startDate && clockOutDate <= endDate);
+            });
+            
+            reportOutput.innerHTML = '<h3>Report for Selected Period</h3>';
+            if (filtered.length === 0) {
+                reportOutput.innerHTML += '<p>No records found in this period.</p>';
+            } else {
+                filtered.forEach(emp => {
+                    const clockInDate = emp.clockIn ? new Date(emp.clockIn) : null;
+                    const clockOutDate = emp.clockOut ? new Date(emp.clockOut) : null;
+                    if (clockInDate && clockOutDate) {
+                        const day = clockInDate.toDateString();
+                        const hoursWorked = Math.max(0, (clockOutDate - clockInDate) / (1000 * 60 * 60) - 1); // Subtract 1 hour lunch
+                        reportOutput.innerHTML += `<p><strong>${emp.name}</strong> - ${day}: Clock In: ${clockInDate.toLocaleString()}${emp.clockInEdited ? ' (edited)' : ''}, Clock Out: ${clockOutDate.toLocaleString()}${emp.clockOutEdited ? ' (edited)' : ''}, Hours Worked: ${hoursWorked.toFixed(2)}</p>`;
+                    }
+                });
+                // Calculate total hours per employee for the period
+                const totals = {};
+                filtered.forEach(emp => {
+                    const clockInDate = emp.clockIn ? new Date(emp.clockIn) : null;
+                    const clockOutDate = emp.clockOut ? new Date(emp.clockOut) : null;
+                    if (clockInDate && clockOutDate && clockInDate >= startDate && clockOutDate <= endDate) {
+                        const hours = Math.max(0, (clockOutDate - clockInDate) / (1000 * 60 * 60) - 1);
+                        totals[emp.name] = (totals[emp.name] || 0) + hours;
+                    }
+                });
+                reportOutput.innerHTML += '<h4>Total Hours for Period:</h4><ul>';
+                for (const [name, total] of Object.entries(totals)) {
+                    reportOutput.innerHTML += `<li><strong>${name}</strong>: ${total.toFixed(2)} hours</li>`;
+                }
+                reportOutput.innerHTML += '</ul>';
+            }
+        }
+
+        function exportToCSV() {
+            const startDate = new Date(document.getElementById('startDate').value);
+            const endDate = new Date(document.getElementById('endDate').value);
+            endDate.setHours(23, 59, 59, 999);
+            
+            if (!startDate || !endDate || startDate > endDate) {
+                alert('Please select valid start and end dates.');
+                return;
+            }
+            
+            const filtered = employees.filter(emp => {
+                const clockInDate = emp.clockIn ? new Date(emp.clockIn) : null;
+                const clockOutDate = emp.clockOut ? new Date(emp.clockOut) : null;
+                return (clockInDate && clockInDate >= startDate && clockInDate <= endDate) ||
+                       (clockOutDate && clockOutDate >= startDate && clockOutDate <= endDate);
+            });
+            
+            let csv = 'Name,Date,Clock In,Clock Out,Hours Worked,Edited\n';
+            filtered.forEach(emp => {
+                const clockInDate = emp.clockIn ? new Date(emp.clockIn) : null;
+                const clockOutDate = emp.clockOut ? new Date(emp.clockOut) : null;
+                if (clockInDate && clockOutDate) {
+                    const day = clockInDate.toDateString();
+                    const hoursWorked = Math.max(0, (clockOutDate - clockInDate) / (1000 * 60 * 60) - 1);
+                    const clockInStr = clockInDate.toLocaleString();
+                    const clockOutStr = clockOutDate.toLocaleString();
+                    const edited = (emp.clockInEdited || emp.clockOutEdited) ? 'Yes' : 'No';
+                    csv += `"${emp.name}","${day}","${clockInStr}","${clockOutStr}","${hoursWorked.toFixed(2)}","${edited}"\n`;
+                }
+            });
+            
+            const blob = new Blob([csv], { type: 'text/csv' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'time_record_report.csv';
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+
+        // localStorage functions
+        function saveEmployees() {
+            localStorage.setItem('employees', JSON.stringify(employees));
+        }
+
+        function loadEmployees() {
+            const data = localStorage.getItem('employees');
+            return data ? JSON.parse(data) : [];
+        }
+
+        // Initial setup
+        updateDropdown();
+    </script>
+</body>
+</html>
